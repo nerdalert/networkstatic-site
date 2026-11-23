@@ -15,7 +15,7 @@ I wanted to share a project I've been working on lately in the inference space.
 
 Suppose an application calls an AI inference gateway for a model that runs in three Kubernetes clusters. One cluster is close to the caller, another has spare capacity, and a third is inside a geography the tenant must never use. The application may also be continuing an earlier conversation, and the first two clusters may have very different amounts of reusable KV cache. A successful TCP connection answers almost none of the interesting questions.
 
-This is the problem **Praxis Grid**—the AI Grid Network, or AGN—works on: **distributed inference routing** across sites while preserving routing and trust boundaries. The requests travel through Praxis, a programmable **Rust proxy** and AI gateway. Grid prepares the state that helps the gateway select an eligible destination; it does not become a second HTTP proxy in the request path. That separation is especially useful when **LLM load balancing** crosses regions, operating teams, and infrastructure types. It is also a prerequisite for genuinely **secure multi-region inference** rather than merely multi-region networking.
+This is the problem [**Praxis Grid**](https://praxis.fast)—the AI Grid Network, or AGN—works on: **distributed inference routing** across sites while preserving routing and trust boundaries. The requests travel through Praxis, a programmable **Rust proxy** and AI gateway. Grid prepares the state that helps the gateway select an eligible destination; it does not become a second HTTP proxy in the request path. That separation is especially useful when **LLM load balancing** crosses regions, operating teams, and infrastructure types. It is also a prerequisite for genuinely **secure multi-region inference** rather than merely multi-region networking.
 
 The interesting part isn't finding *a* working endpoint. It's finding one the caller may use, that accepts this kind of work, and that offers a sensible tradeoff among locality, load, state, and failure risk.
 
@@ -280,5 +280,7 @@ In an inference fleet, that division makes it possible to ask one question at a 
 There is real engineering here already: overlay contracts, site and provider admission, multiple routing policies, llm-d signal collection, mTLS peer boundaries, and Kind-based integration scenarios. There are also honest limits: opt-in components with specific operating requirements, incomplete external tenant-policy integration, non-interchangeable inference frameworks, and performance questions a simulator cannot answer. Those limits are part of a useful architecture discussion, not footnotes to hide.
 
 A healthy endpoint is the beginning of a routing decision. For distributed AI inference, it's rarely the end.
+
+Explore the project at [praxis.fast](https://praxis.fast).
 
 ---
