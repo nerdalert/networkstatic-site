@@ -10,15 +10,15 @@ url = "/praxis-semantic-routing/"
 draft = false
 +++
 
-In my [previous post on Praxis Grid]({{< relurl "/praxis-grid-distributed-ai-inference-routing/" >}}), I looked at how we route inference across clusters, regions, and model-serving infrastructure. There is another decision that happens before much of that networking becomes relevant: which model should actually handle the request?
+In my [previous post on Praxis Grid]({{< relurl "/praxis-grid-distributed-ai-inference-routing/" >}}), I looked at how Praxis Grid routes inference across clusters, regions, and model-serving infrastructure. There is another decision that happens before much of that networking becomes relevant: which model should actually handle the request?
 
-Suppose we have an internal assistant that answers questions about company documentation, helps developers troubleshoot infrastructure, and occasionally works through fairly complex problems. We could send every request to a large frontier model. That would simplify the application, but a fair amount of that inference would probably be unnecessary. We could also send everything to a smaller model and hope for the best, which is a slightly less expensive way to discover the limitations of smaller models.
+Suppose I’m building an internal assistant that answers questions about company documentation, helps developers troubleshoot infrastructure, and occasionally works through fairly complex problems. I could send every request to a large frontier model. That would simplify the application, but a fair amount of that inference would probably be unnecessary. We could also send everything to a smaller model and hope for the best, which is a slightly less expensive way to discover the limitations of smaller models.
 
 The interesting question is whether the infrastructure can make a useful model choice without requiring every application developer to become an expert in the model landscape.
 
-That is what we've been working on with semantic routing in [Praxis](https://praxis.fast). The idea is to use the meaning and context of an inference request as another input to the gateway's routing policy. The application still talks to an inference endpoint, the operator controls which models are available, and Praxis can select a model when automatic selection has been explicitly enabled.
+That’s the question I explored in a semantic routing prototype built with [Praxis](https://praxis.fast). This post shares my own research and findings. It doesn’t describe a Praxis roadmap or a decision by the project to adopt this design. The idea is to use the meaning and context of an inference request as another input to the gateway's routing policy. The application still talks to an inference endpoint, the operator controls which models are available, and Praxis can select a model when automatic selection has been explicitly enabled.
 
-## First, which routing problem are we solving?
+## First, which routing problem was I exploring?
 
 There are several different decisions that tend to get lumped together under the name LLM routing:
 
@@ -36,15 +36,15 @@ Semantic routing can be useful on a standalone Praxis AI gateway, too. You don't
 
 ## Why the conversation matters
 
-One of the first things we noticed when experimenting with semantic routing was how little information a final user message can contain on its own.
+One of the first things I noticed was how little information a final user message can contain on its own.
 
 Consider two conversations. In one, the user is asking about the capital of Portugal. In the other, the user is asking for an induction proof. Both end with exactly the same sentence: “For this comparison, give me the answer.”
 
 <figure><p><img alt="Two recorded conversations with identical final user messages and different preceding factual and reasoning tasks" height="760" src="{{< relurl "/images/posts/praxis-semantic-routing/conversation-context.png" >}}" loading="lazy" decoding="async" style="width:100%;height:auto;object-fit:contain;" width="1440"/></p><figcaption>Figure 2 — The earlier turns give the identical follow-up two different meanings. These examples come from the Kubernetes qualification fixtures.</figcaption></figure>
 
-If we classify only that final sentence, we have very little basis for distinguishing the two tasks. When the classifier receives the ordered conversation, it has a chance to distinguish a factual lookup from a reasoning problem.
+That final sentence alone gives the classifier very little basis for distinguishing the two tasks. When the classifier receives the ordered conversation, it has a chance to distinguish a factual lookup from a reasoning problem.
 
-This comes up quite a bit with coding assistants. The latest user message might be “try again,” “fix that,” or “what about the other approach?” It is hard to infer how much reasoning is required if we discard the code, earlier problem description, and prior responses that give those words their meaning.
+This comes up quite a bit with coding assistants. The latest user message might be “try again,” “fix that,” or “what about the other approach?” It is hard to infer how much reasoning is required without the code, earlier problem description, and prior responses that give those words their meaning.
 
 The pilot uses supported conversation history supplied by the application in a Chat Completions request. It is not a separate conversation-memory system. Praxis does not claim to know messages the application has omitted, and the classifier isn't responsible for storing provider-owned conversations or moving them between models.
 
@@ -59,7 +59,7 @@ There are two selection modes:
 
 <figure><p><img alt="Explicit model routing bypasses classification, while admin-enabled automatic routing consults the classifier" height="650" src="{{< relurl "/images/posts/praxis-semantic-routing/selection-modes.png" >}}" loading="lazy" decoding="async" style="width:100%;height:auto;object-fit:contain;" width="1440"/></p><figcaption>Figure 3 — Existing clients retain control unless the administrator deliberately enables automatic selection.</figcaption></figure>
 
-This is the model-intent design being developed in the [Praxis AI model-selection work](https://github.com/praxis-proxy/ai/issues/2269). In the pilot, automatic selection is restricted to a dedicated listener and a small, validated filter chain. It isn't enabled by sending a special header or a particular prompt.
+I used the model-intent proposal as a reference for the prototype. [Praxis AI model-selection proposal](https://github.com/praxis-proxy/ai/issues/2269). In the pilot, automatic selection is restricted to a dedicated listener and a small, validated filter chain. It isn't enabled by sending a special header or a particular prompt.
 
 The request-time flow is roughly:
 
@@ -74,9 +74,9 @@ Notice that the classifier is not deciding what the caller is allowed to use. A 
 
 ## What is actually classifying the request?
 
-There is a distinction between a classifier service and the ML model that runs inside it. We are using a lightweight BERT-family model, MiniLM, for the current classification experiment. The pinned artifact is [cnuland/llm-d-sc-complexity](https://huggingface.co/cnuland/llm-d-sc-complexity/tree/c5f55ef419d268ba843c544dc00988d1e9878044), based on a six-layer MiniLM sentence encoder.
+There is a distinction between a classifier service and the ML model that runs inside it. I used MiniLM, a lightweight BERT-family model, in this experiment. The pinned artifact is [cnuland/llm-d-sc-complexity](https://huggingface.co/cnuland/llm-d-sc-complexity/tree/c5f55ef419d268ba843c544dc00988d1e9878044), based on a six-layer MiniLM sentence encoder.
 
-The current model produces a 384-dimensional numerical representation of the supplied text. The classifier compares that representation with labeled examples (anchors) using cosine similarity. In our native implementation, the score for each label is the mean similarity of its three nearest anchors. The four labels are:
+The current model produces a 384-dimensional numerical representation of the supplied text. The classifier compares that representation with labeled examples (anchors) using cosine similarity. In the native prototype, the score for each label is the mean similarity of its three nearest anchors. The four labels are:
 
 - SIMPLE
 - MEDIUM
@@ -87,7 +87,7 @@ The service returns a ranking, not a generation-model name. A score of 0.987 is 
 
 <figure><p><img alt="MiniLM encoder and cosine ranking pipeline, with the independent Praxis classifier and optional llm-d service shown separately" height="788" src="{{< relurl "/images/posts/praxis-semantic-routing/classifier.png" >}}" loading="lazy" decoding="async" style="width:100%;height:auto;object-fit:contain;" width="1440"/></p><figcaption>Figure 4 — The encoder and the classification algorithm are distinct from the service that exposes them.</figcaption></figure>
 
-We now have two classifier integrations:
+I explored two classifier integrations:
 
 |  | Native Praxis classifier | Optional llm-d classifier |
 | --- | --- | --- |
@@ -100,13 +100,13 @@ The standalone Praxis semantic-router implementation now has an evidence-only `/
 
 The other integration calls the [llm-d Semantic Classifier](https://github.com/llm-d-incubation/llm-d-semantic-classifier), which is independent of the full llm-d inference-serving stack. It was useful in the earlier prototype and remains an option. The native service can use the same pretrained artifact without running llm-d. In other words, MiniLM is not a dependency on a particular inference platform.
 
-The native classifier runs on CPU. The current artifact has a qualified input limit of 256 token IDs, including the serialized role markers and special tokens. We validate that limit rather than silently discard earlier text. That's a meaningful constraint for longer coding conversations; a longer-context classifier is worth evaluating, but merely increasing a configuration limit doesn't make the existing model capable of handling arbitrarily long inputs.
+The native classifier runs on CPU. The current artifact has a qualified input limit of 256 token IDs, including the serialized role markers and special tokens. The prototype checks that limit and rejects inputs that exceed it. That's a meaningful constraint for longer coding conversations; a longer-context classifier is worth evaluating, but merely increasing a configuration limit doesn't make the existing model capable of handling arbitrarily long inputs.
 
-There are also BERT-family classifiers that use a trained classification head rather than anchor similarity. That's an established technique and a useful alternative to evaluate. It has a different score interpretation and may require a different taxonomy or calibration, so it isn't something to claim as already qualified simply because the model architecture is supported by a runtime. I would rather reuse and evaluate existing trained models before building a training pipeline of our own.
+There are also BERT-family classifiers that use a trained classification head rather than anchor similarity. That's an established technique and a useful alternative to evaluate. It has a different score interpretation and may require a different taxonomy or calibration, so it isn't something to claim as already qualified simply because the model architecture is supported by a runtime. I would rather reuse and evaluate existing trained models before building a training pipeline myself.
 
 ## Why an operator might want this
 
-Imagine we have several types of model infrastructure available to an internal assistant:
+Imagine an internal assistant with several types of model infrastructure available:
 
 - A small local model that handles straightforward questions and short summaries.
 - A specialized coding model deployed privately for development assistance.
@@ -125,11 +125,11 @@ For the operator, there are a few interesting possibilities:
 - **Data governance:** Classify sensitive prompts within infrastructure the organization controls, and permit external model destinations only for authorized work. The classifier itself sees conversation content, so it needs its own access and disclosure controls.
 - **User experience:** Preserve the application's familiar API and streaming behavior, while giving harder work access to more capable models where policy and quality requirements permit.
 
-This is where the earlier Grid work becomes relevant. After choosing a model, we may still have several eligible serving sites for it. Capacity, locality, and cache considerations can influence that next decision. We haven't qualified this native semantic pilot combined with every Grid path or translated provider, so I see that as a useful integration direction rather than a demonstrated feature of this particular test.
+This is where the earlier Grid work becomes relevant. After the gateway chooses a model, several sites may be eligible to serve it. Capacity, locality, and cache considerations can influence that next decision. I’d like to evaluate how the prototype behaves with Grid and translated providers.
 
 ## What the Kubernetes demonstration shows
 
-We ran the native classifier integration in Kubernetes with two vLLM VCR simulators representing the small and larger model destinations. The classifier used real MiniLM weights; generation was simulated. The [published replay evidence](https://github.com/nerdalert/praxis-tracing/blob/54306c1bab5737d536d7ca52b55acb7a637df654/praxis-semantic-routing/native-demo/public/evidence.json) records the December 7, 2026 run and identifies the native classifier, gateway, Core revision, model artifacts, runtime images, and backend receipts. Its inventory reports zero llm-d components deployed.
+I tested the native classifier integration in Kubernetes with two vLLM VCR simulators representing the small and larger model destinations. The classifier used real MiniLM weights; generation was simulated. The [published replay evidence](https://github.com/nerdalert/praxis-tracing/blob/54306c1bab5737d536d7ca52b55acb7a637df654/praxis-semantic-routing/native-demo/public/evidence.json) records the December 7, 2026 run and identifies the native classifier, gateway, Core revision, model artifacts, runtime images, and backend receipts. Its inventory reports zero llm-d components deployed.
 
 Here are the three related conversation cases from that run:
 
@@ -139,7 +139,7 @@ Here are the three related conversation cases from that run:
 | Math proof · full history | REASONING | 0.987 | Qwen3-1.7B |
 | Math proof · final message only | MEDIUM | 0.979 | Qwen3-0.6B |
 
-All three supplied the small model as the client-requested model. The full proof caused the operator's automatic selection policy to choose the larger model, and the final-message-only request omitted the earlier proof turns from the request entirely. That's a useful controlled contrast: the same final words result in different model choices when we give the classifier the earlier context. It does not establish that the smaller model would have failed the proof.
+All three supplied the small model as the client-requested model. The full proof caused the operator's automatic selection policy to choose the larger model, and the final-message-only request omitted the earlier proof turns from the request entirely. That's a useful controlled contrast: the same final words result in different model choices when the classifier receives the earlier context. It does not establish that the smaller model would have failed the proof.
 
 <figure><p><img alt="Recorded native classification scores, model receipts, and progressive streaming timeline" height="795" src="{{< relurl "/images/posts/praxis-semantic-routing/recorded-results.png" >}}" loading="lazy" decoding="async" style="width:100%;height:auto;object-fit:contain;" width="1440"/></p><figcaption>Figure 6 — Actual recorded native results. The classifier is real, while the generation endpoints are simulated. Model names are abbreviated for readability.</figcaption></figure>
 
@@ -159,23 +159,23 @@ A coding-specialized smaller model could be a better fit for a particular task t
 
 The next experiment I am interested in is a paired evaluation on real models. Give the same representative conversation to both, assess the answers against predefined quality criteria, and measure what it costs to serve them. Include the classifier overhead, input and output tokens, latency, and failures. Compare automatic routing against always-small, always-large, and simple deterministic policies.
 
-That would give us a better answer to whether the routing policy actually saves money, preserves quality, and improves the user experience. It would also help decide whether we need better calibration, more context, different pretrained classifiers, or a different model-selection objective altogether.
+That would give me a better answer to whether the routing policy actually saves money, preserves quality, and improves the user experience. It would also help decide whether the prototype needs better calibration, more context, different pretrained classifiers, or a different model-selection objective altogether.
 
-We can make a useful architecture without inventing a new ML algorithm. There is already a lot of good work happening around semantic classification and inference scheduling. Where I think Praxis can contribute is bringing those techniques into a programmable gateway that understands identity, policy, inference protocols, and the networking needed to reach the right serving infrastructure.
+What interests me is how existing classification and scheduling techniques fit into a programmable gateway that already handles identity, policy, inference protocols, and networking.
 
 ## When a router may cost more than it saves
 
 Manifest retired its four-tier router after seeing mixed results in use. Its argument is that the prompt can hide the real work until an agent opens a file or calls a tool. Sticking with one well-tested model can preserve cache reuse and behavior across turns. It can also keep evaluation and debugging simpler. The savings from sending some calls to cheaper models have to cover those costs. [Everyone is building LLM routers, we deprecated ours](https://manifest.build/blog/why-we-deprecated-our-llm-router/)
 
-Giving the classifier more conversation history helps with the ambiguity we showed in the demo. It still cannot see what a tool will discover next. That makes a pinned model with normal cache reuse a baseline the router has to beat. I would compare task completion, total cost including retries and cached tokens, and latency on whole sessions before turning on automatic selection for a workload.
+Giving the classifier more conversation history helps with the ambiguity I tested in the demo. It still cannot see what a tool will discover next. That makes a pinned model with normal cache reuse a baseline the router has to beat. I would compare task completion, total cost including retries and cached tokens, and latency on whole sessions before turning on automatic selection for a workload.
 
-## Where we are going
+## What I’d test next
 
-The immediate goal is a native, independent semantic classifier that can be deployed alongside a standalone Praxis gateway, with optional interoperability with existing classifier services. Model selection belongs to Praxis; the classifier supplies evidence. The generation providers remain independent of the classification technology.
+I’d like to evaluate the independent classifier alongside a standalone Praxis gateway and compare it with existing classifier services. In the prototype, the gateway chooses the model using evidence from the classifier. The generation providers remain independent of the classification technology.
 
-Longer conversation support, broader model capability policies, production identity and disclosure integrations, and stateful continuation are meaningful next steps. Moving an active provider-owned conversation from one model to another is a different problem from classifying the history an application includes in an individual request. I'm not in a hurry to conflate them.
+Other questions I’d like to explore include longer conversations, broader model capability policies, production identity and disclosure controls, and stateful continuation. Moving an active provider-owned conversation from one model to another is a different problem from classifying the history an application includes in an individual request. I'm not in a hurry to conflate them.
 
-The nice thing about the current experiment is that we can demonstrate a complete path: read the conversation, classify it, choose a model, and verify that the request actually reached that model's configured backend, without requiring the llm-d inference platform or classifier service. The harder question now is how much useful work we can do with that decision.
+I traced a request from conversation classification through model choice to a receipt from the selected backend. The experiment ran without the llm-d inference platform or classifier service. My next question is whether that routing decision improves outcomes enough to justify the added complexity.
 
 This is prototype work. The gateway integration is available in the [Praxis AI development branch](https://github.com/nerdalert/ai/tree/feat/semantic-router-native-default); the separate classifier repository is not yet publicly accessible. The [Kubernetes qualification guide](https://github.com/nerdalert/ai/blob/993520f8509f6ea5c3a8ca72a7da2f6b5714ca81/tests/e2e/semantic-routing/README.md#native-classifier-lane) documents how the native path is exercised with the existing `xtask` tooling.
 
