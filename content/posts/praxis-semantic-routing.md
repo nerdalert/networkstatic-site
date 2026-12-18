@@ -12,7 +12,7 @@ draft = false
 
 In my [previous post on Praxis Grid]({{< relurl "/praxis-grid-distributed-ai-inference-routing/" >}}), I looked at how Praxis Grid routes inference across clusters, regions, and model-serving infrastructure. There is another decision that happens before much of that networking becomes relevant: which model should actually handle the request?
 
-Suppose I’m building an internal assistant that answers questions about company documentation, helps developers troubleshoot infrastructure, and occasionally works through fairly complex problems. I could send every request to a large frontier model. That would simplify the application, but a fair amount of that inference would probably be unnecessary. We could also send everything to a smaller model and hope for the best, which is a slightly less expensive way to discover the limitations of smaller models.
+Suppose I’m building an internal assistant that answers questions about company documentation, helps developers troubleshoot infrastructure, and occasionally works through fairly complex problems. I could send every request to a large frontier model. That would simplify the application, but a fair amount of that inference would probably be unnecessary. I could also send everything to a smaller model and hope for the best, which is a slightly less expensive way to discover the limitations of smaller models.
 
 The interesting question is whether the infrastructure can make a useful model choice without requiring every application developer to become an expert in the model landscape.
 
@@ -165,7 +165,7 @@ What interests me is how existing classification and scheduling techniques fit i
 
 ## When a router may cost more than it saves
 
-Manifest retired its four-tier router after seeing mixed results in use. Its argument is that the prompt can hide the real work until an agent opens a file or calls a tool. Sticking with one well-tested model can preserve cache reuse and behavior across turns. It can also keep evaluation and debugging simpler. The savings from sending some calls to cheaper models have to cover those costs. [Everyone is building LLM routers, we deprecated ours](https://manifest.build/blog/why-we-deprecated-our-llm-router/)
+Manifest retired its four-tier router after seeing mixed results in use. Its argument is that the prompt can hide the real work until an agent opens a file or calls a tool. Sticking with one well-tested model can preserve cache reuse and behavior across turns. It can also keep evaluation and debugging simpler. The savings from sending some calls to cheaper models have to cover those costs. [Manifest’s router retrospective](https://manifest.build/blog/why-we-deprecated-our-llm-router/)
 
 Giving the classifier more conversation history helps with the ambiguity I tested in the demo. It still cannot see what a tool will discover next. That makes a pinned model with normal cache reuse a baseline the router has to beat. I would compare task completion, total cost including retries and cached tokens, and latency on whole sessions before turning on automatic selection for a workload.
 
